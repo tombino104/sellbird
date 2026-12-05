@@ -90,7 +90,15 @@ jobs:
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)-$(git rev-parse --short HEAD)"
           docker tag "$IMAGE:latest" "$IMAGE:$version"
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push -q "$IMAGE:$version"
-          docker push -q "$IMAGE:latest"
+          # The first push of a new package can fail once: try a few times.
+          for t in "$version" latest; do
+            for n in 1 2 3; do
+              docker push -q "$IMAGE:$t" > "$RUNNER_TEMP/push.log" 2>&1 && break
+              cat "$RUNNER_TEMP/push.log"
+              tail -n 5 "$RUNNER_TEMP/push.log" | python3 -c 'import sys; print("::warning title=docker push::" + sys.stdin.read().replace("%", "%25").replace("\n", "%0A"))'
+              [ "$n" = 3 ] && exit 1
+              sleep 20
+            done
+          done
         env:
           GITHUB_TOKEN: ${{ github.token }}
