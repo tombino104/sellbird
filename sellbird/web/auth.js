@@ -99,7 +99,10 @@ function authFetch(path, opts) {
   if (token) headers.set('Authorization', 'Bearer ' + token);
   o.headers = headers;
   o.mode = 'same-origin';
-  o.credentials = 'omit';
+  // Fork: Umbrel's login sits in front and recognises the browser by its own
+  // cookie; without it every API call is redirected to that login and fails.
+  // Sellbird ignores cookies, and the forwarder strips them before it.
+  o.credentials = 'same-origin';
   o.cache = 'no-store';
   o.redirect = 'error';
   // Not 'no-referrer': per the Fetch spec that makes a POST's Origin "null"
