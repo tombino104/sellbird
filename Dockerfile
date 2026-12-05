@@ -8,7 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # System deps (curl needed for the Claude CLI installer)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates \
+    curl ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -34,6 +34,9 @@ COPY --chown=sellbird:sellbird sellbird/ sellbird/
 COPY --chown=sellbird:sellbird prompts/ prompts/
 COPY --chown=sellbird:sellbird skills/ skills/
 COPY --chown=sellbird:sellbird sellbird.yaml .
+# This fork's image thinks with Ollama Cloud unless the config says otherwise.
+RUN ! grep -q '^brain:' sellbird.yaml \
+    && printf '\nbrain:\n  provider: "ollama"        # ollama | claude | codex\n  model: "gpt-oss:120b"   # any model your Ollama account offers\n  max_daily_usd: 1.0      # whole account, about 24h; 0 = no cap\n' >> sellbird.yaml
 
 USER sellbird
 ENV PATH="/home/sellbird/.local/bin:${PATH}"

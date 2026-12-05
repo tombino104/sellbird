@@ -1306,6 +1306,10 @@ async def get_stats():
             "actions_total": action_count,
             "claude_calls_today": usage_today,
             "codex_calls_today": codex_today,
+            "ollama_calls_today": (await query_db(
+                "SELECT COUNT(*) AS n FROM usage_events WHERE provider = 'ollama' "
+                "AND date(created_at, 'localtime') = ?",
+                (date.today().isoformat(),)))[0]["n"],
             "brain_provider": _active_provider(),
             "brain_status": await _brain_status(),
         }
@@ -2133,7 +2137,8 @@ def _agent_name() -> str:
     from sellbird.config import load_config
     try:
         cfg = load_config(str(_resolve_config_file()))
-        return {"claude": "Claude", "codex": "Codex"}.get(cfg.brain.provider, "Your agent")
+        return {"claude": "Claude", "codex": "Codex", "ollama": "Ollama"}.get(
+            cfg.brain.provider, "Your agent")
     except Exception:
         return "Your agent"
 
@@ -2291,6 +2296,10 @@ async def pane_code(request: Request):
     """A sign-in code for the agent's browser pane: one use, two minutes.
     The agent puts it in the link's #fragment; the page swaps it for a pane
     session. The dashboard token itself never leaves this machine's file."""
+    # A server reachable by other containers (this fork's Docker setup) turns
+    # panes off: an agent redeeming a code there would get the user's rights.
+    if os.getenv("SELLBIRD_NO_PANES", "").strip():
+        return _refuse("Browser-pane sign-in links are switched off on this install.", 403)
     # A pane can't make links for more panes: its own session would never end.
     if getattr(request.state, "principal", "") == "pane":
         return _refuse("A browser pane can't make sign-in links. Ask your agent, "
@@ -4165,7 +4174,7 @@ async def get_today():
         # Ordered by how much it blocks Sellbird from doing anything at all.
         brain = await _brain_status()
         if brain.get("status") == "paused":
-            who = "Codex" if brain.get("provider") == "codex" else "Sellbird's model"
+            who = {"codex": "Codex", "ollama": "Ollama"}.get(brain.get("provider"), "Sellbird's model")
             items.append({
                 "key": "brain-paused", "tone": "bad",
                 "title": f"{who} is paused, so Sellbird is waiting",

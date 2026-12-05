@@ -1,0 +1,42 @@
+manifestVersion: 1
+id: tombino104-sellbird
+category: automation
+name: Sellbird (Ollama)
+version: "0.5.0"
+tagline: "Cold outreach that thinks with Ollama and talks to Hermes Agent"
+icon: https://raw.githubusercontent.com/tombino104/tombino104-store/main/tombino104-sellbird/icon.svg
+description: >-
+  Sellbird finds companies that need what you sell, finds who decides, checks the
+  email address, drafts a personal cold email and handles replies. By default
+  nothing is sent until you approve it. This is a fork that thinks with Ollama
+  Cloud, pay as you go.
+
+
+  First start: save the line OLLAMA_API_KEY=your-key in the file data/sellbird.env
+  inside this app's folder and restart the app. Then open the app logs, copy the part
+  after "#token=" from the unlock link and open http://umbrel.local:8483/#token=YOUR_TOKEN.
+
+
+  Model and daily spending cap are in data/state/sellbird.yaml, under "brain"
+  (default gpt-oss:120b, 1 US dollar in about 24 hours for the whole Ollama account).
+
+
+  Hermes Agent: add an HTTP MCP server with url
+  http://tombino104-sellbird_sellbird_1:8765/mcp and the header
+  Authorization: Bearer followed by the content of data/state/data/agent-token.
+  The agent can read, prepare drafts and pause sending; approving and sending stay yours.
+
+
+  On Umbrel: use an SMTP mailbox (Gmail and Microsoft 365 sign-in expect the app to
+  run on your own computer) and copy buttons may not work over plain http.
+developer: ethanplusai, fork by tombino104
+website: https://sellbird.ai
+dependencies: []
+repo: https://github.com/tombino104/sellbird
+support: https://github.com/tombino104/sellbird
+port: 8483
+gallery: []
+path: ""
+releaseNotes: ""
+submitter: tombino104
+submission: https://github.com/tombino104/tombino104-store

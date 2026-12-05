@@ -14,6 +14,7 @@ import yaml
 
 from sellbird.textio import read_user_text
 from dotenv import load_dotenv
+from urllib.parse import urlsplit
 from pydantic import (
     BaseModel, Field, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator,
 )
@@ -696,7 +697,7 @@ class UsageConfig(BaseModel):
         return v
 
 
-BRAIN_PROVIDERS = ("claude", "codex")
+BRAIN_PROVIDERS = ("claude", "codex", "ollama")
 CODEX_REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 
 # Model names are passed to a CLI, so they must look like a model name and
@@ -716,6 +717,31 @@ class BrainConfig(BaseModel):
     provider: str = "claude"
     model: str = ""  # empty = the provider's own default
     reasoning_effort: str = ""  # codex only; empty = model default
+    # ollama only. Empty base_url = Ollama Cloud (https://ollama.com/v1).
+    base_url: str = ""
+    # ollama cloud only: stop calling once the account has spent this many US
+    # dollars in about 24 hours. 0 = no cap.
+    max_daily_usd: float = 1.0
+
+    @field_validator("base_url", mode="before")
+    @classmethod
+    def _valid_base_url(cls, v) -> str:
+        v = str(v or "").strip().rstrip("/")
+        if not v:
+            return ""
+        parts = urlsplit(v)
+        if parts.scheme not in ("http", "https") or not parts.hostname \
+                or parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("brain.base_url must be a plain http(s) address, "
+                             "for example https://ollama.com/v1.")
+        return v
+
+    @field_validator("max_daily_usd")
+    @classmethod
+    def _valid_cap(cls, v: float) -> float:
+        if not 0 <= v <= 10000:
+            raise ValueError("brain.max_daily_usd must be between 0 (no cap) and 10000.")
+        return v
 
     @field_validator("provider", mode="before")
     @classmethod

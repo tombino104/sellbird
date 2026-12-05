@@ -1,0 +1,94 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: tombino104-sellbird_sellbird_1
+      APP_PORT: 8080
+      # Umbrel's login stays in front (default): the dashboard can send email in your name.
+
+  # One-shot: puts the shipped config, prompts and skills into the state folder.
+  # A file is refreshed on upgrade only if you have not changed it.
+  seed:
+    image: ghcr.io/tombino104/sellbird-ollama:latest
+    user: "1000:1000"
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /app
+        mkdir -p /state/data
+        for f in sellbird.yaml prompts/* skills/*; do
+          [ -f "$$f" ] || continue
+          dest="/state/$$f"; old="/state/.shipped/$$f"
+          mkdir -p "$$(dirname "$$dest")" "$$(dirname "$$old")"
+          if [ ! -e "$$dest" ] || cmp -s "$$dest" "$$old"; then cp "$$f" "$$dest"; fi
+          cp "$$f" "$$old"
+        done
+    volumes:
+      - ${APP_DATA_DIR}/data/state:/state
+
+  sellbird:
+    image: ghcr.io/tombino104/sellbird-ollama:latest
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    stop_grace_period: 20s
+    command: ["dashboard"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    environment:
+      # Config, .env, prompts, skills and the database all live here.
+      SELLBIRD_HOME: /state
+      # The code stays in /app, also for the heartbeat started from the dashboard.
+      PYTHONPATH: /app
+      # Other containers (Hermes) can reach this app: a browser-pane sign-in
+      # would give them your rights, so those links are off.
+      SELLBIRD_NO_PANES: "1"
+    env_file:
+      # OLLAMA_API_KEY=...  (https://ollama.com/settings/keys)
+      - path: ${APP_DATA_DIR}/data/sellbird.env
+        required: false
+    volumes:
+      - ${APP_DATA_DIR}/data/state:/state
+      - ${APP_DATA_DIR}/data/claude:/home/sellbird/.claude
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # MCP over HTTP for Hermes Agent, on port 8765 of the sellbird container.
+  # Every request needs the agent token (data/state/data/agent-token).
+  mcp:
+    image: ghcr.io/tombino104/sellbird-ollama:latest
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    network_mode: "service:sellbird"
+    entrypoint: ["python", "-m", "sellbird.mcp_http"]
+    command: ["--host", "0.0.0.0", "--port", "8765"]
+    depends_on:
+      - sellbird
+    environment:
+      SELLBIRD_HOME: /state
+      PYTHONPATH: /app
+    volumes:
+      - ${APP_DATA_DIR}/data/state:/state
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  # Sellbird only listens on 127.0.0.1. This shares its network and forwards to it.
+  forward:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    restart: on-failure
+    network_mode: "service:sellbird"
+    depends_on:
+      - sellbird
+    volumes:
+      - ${APP_DATA_DIR}/nginx.conf:/etc/nginx/nginx.conf:ro

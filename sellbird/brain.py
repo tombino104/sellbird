@@ -40,7 +40,7 @@ _NON_RETRYABLE_PATTERNS = (
 )
 
 
-PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex"}
+PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex", "ollama": "Ollama"}
 
 # Settings key holding the brain's last health transition, for `sellbird
 # status` and the dashboard: {"provider", "status": "ok"|"paused", "reason",
@@ -113,6 +113,7 @@ class Brain:
         self.provider = self.config.provider
         self.model = self.config.model
         self.codex = None
+        self.ollama = None
         # Whether the last think_json got no reply at all (an outage, logout,
         # rate limit or timeout), as opposed to a reply that wasn't valid
         # JSON. Callers that count model failures must not count outages.
@@ -122,6 +123,7 @@ class Brain:
         self._unavailable_at = 0.0
         self._unavailable_fingerprint = None
         self._usage_limited_until = 0.0
+        self._usage_limit_why = ""
         self._usage_pause_recorded = False
         self._status_synced = False
         if self.provider == "codex":
@@ -130,6 +132,12 @@ class Brain:
                 model=self.model, reasoning_effort=self.config.reasoning_effort
             )
             self.quota = CodexQuotaClient(self.codex)
+        elif self.provider == "ollama":
+            from sellbird.ollama import OllamaClient
+            self.ollama = OllamaClient(model=self.model, base_url=self.config.base_url)
+            # Pay as you go has no usage window: is_within_budget applies the
+            # dollar cap and the call count instead.
+            self.quota = None
         else:
             # Lazy import avoids a cycle (quota -> usage -> state).
             from sellbird.integrations.quota import QuotaClient
@@ -149,7 +157,8 @@ class Brain:
         if self.unavailable:
             return self.unavailable
         if time.monotonic() < self._usage_limited_until:
-            return f"{self.provider_label} usage limit reached for this plan"
+            return (self._usage_limit_why
+                    or f"{self.provider_label} usage limit reached for this plan")
         return ""
 
     async def preflight(self) -> str:
@@ -166,6 +175,8 @@ class Brain:
         PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
         runtimes every heartbeat.
         """
+        if self.provider == "ollama":
+            return await self._ollama_preflight()
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
@@ -222,20 +233,116 @@ class Brain:
             await self._mark_available()
         return ""
 
+    async def _ollama_preflight(self) -> str:
+        """Ollama: key and address checked without a prompt. While paused for
+        a setup problem, rechecked only when the settings or key change, or
+        every PROVIDER_RECHECK_SECONDS."""
+        from sellbird.ollama import OllamaError
+
+        await self._expire_usage_pause()
+        if self.unavailable:
+            unchanged = self.ollama.fingerprint() == self._unavailable_fingerprint
+            recent = time.monotonic() - self._unavailable_at < PROVIDER_RECHECK_SECONDS
+            if unchanged and recent:
+                return self.unavailable
+        try:
+            await self.ollama.preflight()
+        except OllamaError as e:
+            if e.kind in _PERSISTENT_CODEX_KINDS:
+                await self._mark_unavailable(e)
+                return self.unavailable
+            return str(e)  # transient or rate limit: skip this cycle
+        if self.unavailable:
+            await self._mark_available()
+        elif not self._status_synced:
+            # A pause recorded before a restart must not outlive the problem.
+            self._status_synced = True
+            await self._record_status("ok", "")
+        return ""
+
+    async def _ollama_over_cap(self) -> str:
+        """Why the dollar cap forbids another call ("" if it doesn't). When
+        Ollama Cloud's spend can't be read, a capped Brain stays closed."""
+        cap = self.config.max_daily_usd
+        if not cap or not self.ollama.is_cloud:
+            return ""
+        spent = await self.ollama.spent_last_day()
+        if spent is None:
+            return ("Ollama's usage couldn't be read, so the daily spending cap "
+                    "can't be checked")
+        if spent >= cap:
+            return (f"daily spending cap reached: ${spent:.2f} of ${cap:.2f} spent on "
+                    "this Ollama account in about 24 hours (brain.max_daily_usd)")
+        return ""
+
+    async def _think_ollama(self, prompt: str, session_id: str | None, timeout: float,
+                            max_retries: int, agent: str, task: str) -> str:
+        """One text-only request per attempt (see sellbird/ollama.py)."""
+        from sellbird.ollama import OllamaError
+
+        if self.paused_reason:
+            logger.debug(f"Ollama call skipped: {self.paused_reason}")
+            return ""
+        last_error = ""
+        for attempt in range(max_retries + 1):
+            if attempt > 0:
+                delay = RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                logger.info(f"Retrying Ollama call in {delay:.0f}s "
+                            f"(attempt {attempt + 1}/{max_retries + 1})...")
+                await asyncio.sleep(delay)
+            over = await self._ollama_over_cap()
+            if over:
+                logger.warning(f"Ollama call not sent: {over}.")
+                await self._start_usage_pause(over)
+                return ""
+            try:
+                result = await self.ollama.run(prompt, timeout=timeout)
+            except OllamaError as e:
+                last_error = str(e)
+                if e.retryable:
+                    logger.warning(f"Ollama call failed: {e}")
+                    continue
+                logger.error(f"Ollama call failed: {e}")
+                if e.kind == "usage_limit":
+                    await self._start_usage_pause(str(e))
+                else:
+                    await self._mark_unavailable(e)
+                return ""
+            if self.unavailable:
+                await self._mark_available()
+            if not agent and session_id and session_id.startswith("sellbird-"):
+                agent = session_id[len("sellbird-"):].split("-")[0]
+            try:
+                # Cost stays 0: Ollama reports spend per account, not per call.
+                await self.state.record_usage_event(
+                    agent=agent, task=task or session_id or "", model=result.model,
+                    duration_ms=result.duration_ms, num_turns=1,
+                    source="ollama_api", provider="ollama", **result.usage)
+            except Exception as e:
+                logger.warning(f"Failed to record usage event: {e}")
+            return result.text
+
+        logger.error(f"Ollama call failed after {max_retries + 1} attempts. "
+                     f"Last error: {last_error[:200]}")
+        return ""
+
     def _fingerprint(self):
         if self.provider == "codex":
             return self.codex.fingerprint()
+        if self.provider == "ollama":
+            return self.ollama.fingerprint()
         from sellbird.claude_runtime import fingerprint
         return fingerprint()
 
-    async def _start_usage_pause(self):
+    async def _start_usage_pause(self, why: str = ""):
+        self._usage_limit_why = why
         self._usage_limited_until = time.monotonic() + USAGE_LIMIT_PAUSE_SECONDS
         until = time.time() + USAGE_LIMIT_PAUSE_SECONDS
         resume = time.strftime("%H:%M UTC", time.gmtime(until))
         await self._record_status(
             "paused",
-            f"{self.provider_label} usage limit reached for this plan; calls resume "
-            f"after {resume}.",
+            f"{why or self.provider_label + ' usage limit reached for this plan'}; "
+            f"calls resume after {resume}.",
             kind="usage_limit", until=until)
         self._usage_pause_recorded = True
 
@@ -294,6 +401,11 @@ class Brain:
         if self.transport is not None:
             return await self._think_transport(prompt, expect_json=expect_json,
                                                timeout=timeout, agent=agent, task=task)
+        if self.provider == "ollama":
+            return await self._think_ollama(
+                prompt, session_id=session_id, timeout=timeout,
+                max_retries=max_retries, agent=agent, task=task,
+            )
         if self.provider == "codex":
             return await self._think_codex(
                 prompt, session_id=session_id, timeout=timeout,
@@ -678,7 +790,12 @@ class Brain:
             # not be mistaken for room to spend.
             logger.info(f"{self.paused_reason}; waiting for it to reset.")
             return False
-        if max_percent is not None:
+        if self.provider == "ollama" and self.transport is None:
+            over = await self._ollama_over_cap()
+            if over:
+                logger.info(f"Ollama budget gate: {over}.")
+                return False
+        if max_percent is not None and self.quota is not None:
             try:
                 windows = await self.quota.get_utilization()
             except Exception as e:

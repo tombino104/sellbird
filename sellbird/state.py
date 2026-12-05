@@ -687,7 +687,7 @@ DEAL_TEXT_MAX = 300
 DEAL_NOTES_MAX = 4000
 AGENT_LOG_KEEP = 5000
 
-BRAIN_PROVIDERS = ("claude", "codex")
+BRAIN_PROVIDERS = ("claude", "codex", "ollama")
 _USAGE_LOG_COLUMN = {"claude": "claude_calls", "codex": "codex_calls"}
 
 # When a company was last profiled: the newer of the explicit check stamp
@@ -3457,8 +3457,17 @@ class StateManager:
 
     async def get_usage_today(self, provider: str = "claude") -> int:
         """Brain calls made today on one provider's subscription."""
-        column = _USAGE_LOG_COLUMN[provider]
         today = date.today().isoformat()
+        if provider == "ollama":
+            # Counted from the per-call ledger: no usage_log column, so this
+            # fork adds no schema migration that could clash with upstream's.
+            async with self._connect() as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM usage_events WHERE provider = 'ollama' "
+                    "AND date(created_at, 'localtime') = ?", (today,)
+                ) as cursor:
+                    return (await cursor.fetchone())[0]
+        column = _USAGE_LOG_COLUMN[provider]
         async with self._connect() as db:
             async with db.execute(
                 f"SELECT {column} FROM usage_log WHERE date = ?", (today,)

@@ -330,6 +330,10 @@ def brain_section(brain_config: BrainConfig) -> dict:
         section["model"] = brain_config.model
     if brain_config.reasoning_effort:
         section["reasoning_effort"] = brain_config.reasoning_effort
+    if brain_config.provider == "ollama":
+        if brain_config.base_url:
+            section["base_url"] = brain_config.base_url
+        section["max_daily_usd"] = brain_config.max_daily_usd
     return section
 
 

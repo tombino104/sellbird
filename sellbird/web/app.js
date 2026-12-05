@@ -1885,9 +1885,12 @@ function brainCallChips(data) {
   // A paused brain must not look healthy: say so, and why.
   const paused = st.status === 'paused'
     ? '<span class="chip" title="' + escHtml(st.reason || '') + '">' +
-      escHtml(st.provider === 'codex' ? 'Codex' : 'Brain') + ' <b>paused</b>: ' +
+      escHtml(st.provider === 'codex' ? 'Codex' : st.provider === 'ollama' ? 'Ollama' : 'Brain') + ' <b>paused</b>: ' +
       escHtml((st.reason || '').slice(0, 120)) + '</span>'
     : '';
+  if (data.brain_provider === 'ollama') {
+    return paused + chip('Ollama', data.ollama_calls_today);
+  }
   if (data.brain_provider === 'codex') {
     return paused + chip('Codex', codex) + (data.claude_calls_today ? chip('Claude', data.claude_calls_today) : '');
   }
@@ -1918,7 +1921,8 @@ function emailTag(p) {
 // When they can't be read, say so rather than hiding the card.
 function quotaCardHtml(data) {
   const provider = data && data.quota_provider;
-  if (!provider) return '';
+  // Pay as you go has no quota window; the spending cap is in sellbird.yaml.
+  if (!provider || provider === 'ollama') return '';
   const title = provider === 'codex' ? 'Codex (ChatGPT plan) Quota' : 'Claude Subscription Quota';
   let html = '<h2>' + escHtml(title) + '</h2>';
   if (!data.quota || !Object.keys(data.quota).length) {

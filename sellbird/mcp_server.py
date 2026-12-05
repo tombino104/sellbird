@@ -203,7 +203,8 @@ def _add_workspace_arg(server: MCPServer, workspace_arg: WorkspaceArg) -> None:
 def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
                  workspace_arg: WorkspaceArg | None = None,
                  unavailable_message: str | None = None,
-                 instructions: str = INSTRUCTIONS) -> MCPServer:
+                 instructions: str = INSTRUCTIONS,
+                 panes: bool = True) -> MCPServer:
     server = MCPServer("sellbird", instructions=instructions)
     if workspace_arg is not None:
         _add_workspace_arg(server, workspace_arg)
@@ -588,7 +589,7 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
     # The dashboard in the agent's browser pane, and cards in its chat. The
     # sign-in link is local only: a server reaching several workspaces has
     # no dashboard on this machine to open.
-    if workspace_arg is None:
+    if workspace_arg is None and panes:
         from sellbird import mcp_cards
         mcp_cards.register(server, guarded, read)
 
