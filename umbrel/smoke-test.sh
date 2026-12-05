@@ -10,11 +10,9 @@ dc() { docker compose -f umbrel/docker-compose.yml -f "$RUNNER_TEMP/test.yml" "$
 step=start
 finish() {
   code=$?
-  dc logs --no-color seed sellbird mcp forward | sed -E "s/token=[A-Za-z0-9_-]+/token=***/g" > "$RUNNER_TEMP/smoke.log"
-  cat "$RUNNER_TEMP/smoke.log"
-  if [ "$code" != 0 ]; then
-    { echo "failed at: $step"; tail -n 30 "$RUNNER_TEMP/smoke.log"; } | python3 -c 'import sys; t=sys.stdin.read()[-3500:]; print("::error title=smoke test::" + t.replace("%", "%25").replace("\n", "%0A"))'
-  fi
+  set +e
+  dc logs --no-color seed sellbird mcp forward 2>&1 | sed -E "s/token=[A-Za-z0-9_-]+/token=***/g"
+  [ "$code" = 0 ] || echo "failed at: $step (exit $code)"
 }
 trap finish EXIT
 dc up -d sellbird mcp forward
