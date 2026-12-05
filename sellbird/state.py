@@ -9,7 +9,9 @@ list tracked with SQLite's ``PRAGMA user_version`` so existing user DBs
 upgrade cleanly in place.
 """
 
+import asyncio
 import json
+import sqlite3
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -714,6 +716,17 @@ _CONVERSATION_COLUMNS = frozenset({
 })
 
 
+def _statements(script: str):
+    """The SQL statements of a migration script, one at a time."""
+    buffer = ""
+    for piece in script.split(";"):
+        buffer += piece + ";"
+        if sqlite3.complete_statement(buffer):
+            if buffer.strip() != ";":
+                yield buffer
+            buffer = ""
+
+
 class StateManager:
     def __init__(self, db_path: str | None = None):
         if not db_path:
@@ -745,17 +758,44 @@ class StateManager:
         async with self._connect() as db:
             # WAL is persistent in the DB file: readers (dashboard) never
             # block the writer (agent) and vice versa.
-            await db.execute("PRAGMA journal_mode=WAL")
+            # Fork: while another caller switches a new file to WAL, SQLite
+            # answers "locked" at once, without waiting the busy timeout.
+            for attempt in range(200):
+                try:
+                    await db.execute("PRAGMA journal_mode=WAL")
+                    break
+                except sqlite3.OperationalError as e:
+                    if "locked" not in str(e) or attempt == 199:
+                        raise
+                    await asyncio.sleep(0.05)
             await db.execute("PRAGMA synchronous=NORMAL")
 
             async with db.execute("PRAGMA user_version") as cursor:
                 (version,) = await cursor.fetchone()
 
-            for target, script in enumerate(MIGRATIONS, start=1):
-                if version < target:
-                    await db.executescript(script)
-                    await db.execute(f"PRAGMA user_version = {target}")
+            # Fork: the dashboard's first page load calls this many times at
+            # once. Each step takes the write lock, reads the version again
+            # and commits script and version together.
+            while version < len(MIGRATIONS):
+                await db.execute("BEGIN IMMEDIATE")
+                try:
+                    async with db.execute("PRAGMA user_version") as cursor:
+                        (version,) = await cursor.fetchone()
+                    if version < len(MIGRATIONS):
+                        for statement in _statements(MIGRATIONS[version]):
+                            try:
+                                await db.execute(statement)
+                            except sqlite3.OperationalError as e:
+                                # Left by that race before this fix: the column
+                                # is there but the version never moved.
+                                if "duplicate column name" not in str(e):
+                                    raise
+                        version += 1
+                        await db.execute(f"PRAGMA user_version = {version}")
                     await db.commit()
+                except BaseException:
+                    await db.rollback()
+                    raise
 
     # ── Companies ──
 

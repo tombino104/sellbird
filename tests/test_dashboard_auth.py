@@ -842,6 +842,40 @@ def test_fragment_token_moves_to_session_storage_and_leaves_the_url():
     assert out["call"]["redirect"] == "error" and out["call"]["referrerPolicy"] == "same-origin"
 
 
+REMEMBER_HARNESS = r"""
+const area = () => { const s = {}; return {s, getItem: k => (k in s ? s[k] : null),
+  setItem: (k, v) => { s[k] = String(v); }, removeItem: k => { delete s[k]; }}; };
+globalThis.window = {location: {origin: 'http://127.0.0.1:5555', pathname: '/', search: '', hash: ''}};
+globalThis.history = {replaceState: () => {}};
+globalThis.sessionStorage = area();
+Object.defineProperty(globalThis, 'localStorage', {value: area(), configurable: true});
+eval(require('fs').readFileSync(process.argv[1], 'utf8') +
+     ';globalThis.T = {authToken, setAuthToken, clearAuthToken};');
+const mine = 'M'.repeat(43), pane = 'P'.repeat(43), out = {};
+T.setAuthToken(mine);
+globalThis.sessionStorage = area();          // the tab was closed
+out.reopened = T.authToken() === mine;
+T.setAuthToken(pane, true);                  // a browser-pane session
+out.paneWins = T.authToken() === pane;
+out.paneNotKept = localStorage.getItem('sellbird-dashboard-token') === mine;
+T.setAuthToken(mine);                        // pasted again
+out.pastedWins = T.authToken() === mine;
+T.clearAuthToken();
+out.cleared = T.authToken() === '';
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def test_this_browser_remembers_the_token_but_not_a_pane_session():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run([node, "-e", REMEMBER_HARNESS, str(WEB / "auth.js")],
+                         capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(out.stdout) == dict.fromkeys(
+        ["reopened", "paneWins", "paneNotKept", "pastedWins", "cleared"], True)
+
+
 def test_bad_fragment_is_stripped_but_not_stored():
     out = _node("#token=<script>")
     assert out["stored"] == "" and out["replaced"] == "/"

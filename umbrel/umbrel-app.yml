@@ -2,7 +2,7 @@ manifestVersion: 1
 id: tombino104-sellbird
 category: automation
 name: Sellbird (Ollama)
-version: "0.5.0"
+version: "2026.12.5.2"
 tagline: "Cold outreach that thinks with Ollama and talks to Hermes Agent"
 icon: https://raw.githubusercontent.com/tombino104/tombino104-store/main/tombino104-sellbird/icon.svg
 description: >-
@@ -12,9 +12,12 @@ description: >-
   Cloud, pay as you go.
 
 
+  Full guide (Italian): https://github.com/tombino104/sellbird/blob/main/umbrel/GUIDA.md
+
+
   First start: save the line OLLAMA_API_KEY=your-key in the file data/sellbird.env
-  inside this app's folder and restart the app. Then open the app logs, copy the part
-  after "#token=" from the unlock link and open http://umbrel.local:8483/#token=YOUR_TOKEN.
+  inside this app's folder and restart the app. Then open the app and paste the content of
+  data/state/data/dashboard-token in the locked screen; the browser remembers it.
 
 
   Model and daily spending cap are in data/state/sellbird.yaml, under "brain"
@@ -37,6 +40,6 @@ support: https://github.com/tombino104/sellbird
 port: 8483
 gallery: []
 path: ""
-releaseNotes: ""
+releaseNotes: "Fixes errors on a new install (database left half created) and remembers the dashboard token in your browser"
 submitter: tombino104
 submission: https://github.com/tombino104/tombino104-store
