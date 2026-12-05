@@ -2119,6 +2119,8 @@ async def get_agent():
         "access": "off" if await _agent_is_off() else "on",
         "panes": pane_sessions.sessions(),
         "has_token": agent_token_store.peek() is not None,
+        # Fork: set where the agent connects over the network (sellbird.mcp_http).
+        "mcp_url": os.getenv(MCP_URL_ENV, "").strip(),
         "last_seen": requests_[0]["created_at"] if requests_ else "",
         "reads": len(reads), "may_do": [agent_policy.describe_route(p) for p in writes],
         "requests": [dict(r, what=agent_policy.describe(r["path"])) for r in requests_],
@@ -2249,6 +2251,28 @@ def _yours_alone(request: Request):
         return _refuse("Only you can do this, from your own dashboard link, not from a "
                        "browser pane your agent opened.", 403)
     return None
+
+
+# Fork: the address another container uses to reach sellbird.mcp_http.
+MCP_URL_ENV = "SELLBIRD_MCP_URL"
+_SHELL_SAFE_URL = re.compile(r"https?://[A-Za-z0-9._:/\[\]-]+")
+
+
+@app.get("/api/agents/hermes")
+async def agents_hermes(request: Request):
+    """The commands that add this Sellbird to Hermes Agent. They carry the
+    agent token, so only the person's own sign-in gets them."""
+    refused = _yours_alone(request)
+    if refused:
+        return refused
+    url = os.getenv(MCP_URL_ENV, "").strip()
+    if not _SHELL_SAFE_URL.fullmatch(url):
+        return _refuse(f"{MCP_URL_ENV} isn't set to a web address.", 404)
+    token = await asyncio.to_thread(agent_token_store.get)
+    return {"commands": (
+        f'hermes config set mcp_servers.sellbird.url "{url}"\n'
+        f'hermes config set mcp_servers.sellbird.headers.Authorization "Bearer {token}"'),
+        "token": token}
 
 
 @app.get("/api/agents/connect")

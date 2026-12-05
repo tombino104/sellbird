@@ -2,7 +2,7 @@ manifestVersion: 1
 id: tombino104-sellbird
 category: automation
 name: Sellbird (Ollama)
-version: "2026.12.5.2"
+version: "2026.12.5.3"
 tagline: "Cold outreach that thinks with Ollama and talks to Hermes Agent"
 icon: https://raw.githubusercontent.com/tombino104/tombino104-store/main/tombino104-sellbird/icon.svg
 description: >-
@@ -24,9 +24,8 @@ description: >-
   (default gpt-oss:120b, 1 US dollar in about 24 hours for the whole Ollama account).
 
 
-  Hermes Agent: add an HTTP MCP server with url
-  http://tombino104-sellbird_sellbird_1:8765/mcp and the header
-  Authorization: Bearer followed by the content of data/state/data/agent-token.
+  Hermes Agent: open Set up, Your agent, copy the two commands and paste them in the Hermes
+  Agent terminal, then send /reload mcp in its chat.
   The agent can read, prepare drafts and pause sending; approving and sending stay yours.
 
 
@@ -40,6 +39,6 @@ support: https://github.com/tombino104/sellbird
 port: 8483
 gallery: []
 path: ""
-releaseNotes: "Fixes errors on a new install (database left half created) and remembers the dashboard token in your browser"
+releaseNotes: "Your agent now shows two ready commands to connect Hermes Agent"
 submitter: tombino104
 submission: https://github.com/tombino104/tombino104-store

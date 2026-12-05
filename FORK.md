@@ -15,9 +15,10 @@ Changes on top of [ethanplusai/sellbird](https://github.com/ethanplusai/sellbird
 | API calls send same-origin cookies. | `sellbird/web/auth.js` | Umbrel's login sits in front; without its cookie the dashboard showed "Offline". The forwarder strips cookies before Sellbird. |
 | The browser remembers the dashboard token (`localStorage`). Pane sessions stay per tab. | `sellbird/web/auth.js` | No pasting at every visit. Anyone using that browser profile, past the Umbrel login, can use the dashboard. |
 | Database creation is safe with many callers at once, and a database left half upgraded recovers. | `sellbird/state.py` | On first start the dashboard's parallel requests left it stuck (`duplicate column name: email_status`, HTTP 500). |
+| With `SELLBIRD_MCP_URL` set, **Your agent** shows the commands that connect Hermes Agent, instead of the Claude Connect buttons and the browser pane. | `sellbird/dashboard.py` (`/api/agents/hermes`, only your own sign-in), `web/app.js` | Those buttons write to programs that nobody runs inside the container. |
 | umbrelOS app | `umbrel/` | |
 
-Environment: `OLLAMA_API_KEY`, `SELLBIRD_NO_PANES`.
+Environment: `OLLAMA_API_KEY`, `SELLBIRD_NO_PANES`, `SELLBIRD_MCP_URL`.
 
 Some screens and documents still describe the Claude subscription: that text is upstream's.
 

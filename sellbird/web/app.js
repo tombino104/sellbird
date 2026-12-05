@@ -5043,7 +5043,57 @@ async function loadAgent() {
   if (!d) { el.innerHTML = offlineState(); return; }
   if (d.error) { el.innerHTML = emptyState(icon('alert'), 'Couldn\'t read this', escHtml(d.error)); return; }
   el.innerHTML = agentHtml(d);
-  loadAgentConnect();
+  if (d.mcp_url) loadHermesConnect();
+  else loadAgentConnect();
+}
+
+// Fork: connect Hermes Agent, which runs in another container. The commands
+// hold the agent token, so it stays masked on screen until you ask to see it.
+let _hermes = null, _hermesShown = false;
+async function loadHermesConnect() {
+  const d = await api('/api/agents/hermes');
+  _hermes = d && d.commands ? d : null;
+  drawHermesCommands();
+}
+
+function drawHermesCommands() {
+  const el = document.getElementById('hermes-commands');
+  if (!el) return;
+  if (!_hermes) { el.textContent = 'Only you can see these, from your own dashboard sign-in.'; return; }
+  el.textContent = _hermesShown ? _hermes.commands : _hermes.commands.replace(_hermes.token, '\u2022'.repeat(12));
+}
+
+function toggleHermesToken(btn) {
+  _hermesShown = !_hermesShown;
+  btn.textContent = _hermesShown ? 'Hide token' : 'Show token';
+  drawHermesCommands();
+}
+
+async function copyHermesCommands() {
+  if (!_hermes) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(_hermes.commands); ok = true; } catch {
+    // Plain http (Umbrel on your network) has no clipboard API.
+    try {
+      const t = document.createElement('textarea');
+      t.value = _hermes.commands; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove();
+    } catch { ok = false; }
+  }
+  showToast(ok ? 'Copied. Paste into the Hermes terminal.' : 'Couldn\'t copy. Press Show token and copy by hand.', ok ? 'success' : 'error');
+}
+
+function hermesHtml(d) {
+  const step = (n, t, sub) => '<div class="row"><span class="tag">' + n + '</span><div class="grow"><p class="t">' + t + '</p><p class="s">' + sub + '</p></div></div>';
+  return '<section class="sec"><h2>Connect Hermes Agent</h2><div class="w">' +
+    step(1, 'Copy the two commands', 'They contain your agent\'s key: don\'t paste them in a chat.') +
+    '<pre class="code-block" id="hermes-commands">Loading...</pre>' +
+    '<div class="row"><button class="btn btn-primary btn-sm" onclick="copyHermesCommands()">Copy commands</button> ' +
+    '<button class="btn btn-secondary btn-sm" onclick="toggleHermesToken(this)">' + (_hermesShown ? 'Hide token' : 'Show token') + '</button></div>' +
+    step(2, 'Paste them in the Hermes terminal', 'In Umbrel: Settings, Advanced settings, Terminal, then choose Hermes Agent. Press Enter.') +
+    step(3, 'In Hermes\' chat, send /reload mcp', 'Then ask it: "What needs me in Sellbird?"') +
+    '<p class="w-f">' + (d.last_seen ? 'Connected: last call ' + relTime(d.last_seen) + '.' : 'Not connected yet. Refresh this page after Hermes\' first answer.') + '</p>' +
+    '</div>';
 }
 
 function agentHtml(d) {
@@ -5065,6 +5115,7 @@ function agentHtml(d) {
       (on ? '<button class="btn btn-danger btn-sm" onclick="setAgentAccess(\'off\')">Cut it off</button>'
           : '<button class="btn btn-primary btn-sm" onclick="setAgentAccess(\'on\')">Let it back in</button>') +
       '</div></div></section>' +
+    (d.mcp_url ? hermesHtml(d) :
     '<section class="sec"><h2>Its browser pane</h2><div class="w">' +
       ((d.panes || []).length
         ? (d.panes || []).map(x => r('Signed in in your agent\'s browser pane', 'Since ' + relTime(new Date(x.since * 1000).toISOString()) +
@@ -5075,7 +5126,7 @@ function agentHtml(d) {
             'It never gets your key. Cutting it off signs every pane out.')) +
       '</div></section>' +
     '<section class="sec"><h2>Connect an agent</h2><div class="w" id="agent-connect">' +
-      '<div class="row"><div class="grow"><p class="s">Looking for agents on this computer...</p></div></div></div>' +
+      '<div class="row"><div class="grow"><p class="s">Looking for agents on this computer...</p></div></div></div>') +
       '<h2>What it may do</h2><div class="w">' +
       r('Read', 'Today, people, companies, replies, the Outbox, campaigns, numbers, the calendar and the setup checklist.', d.reads + ' reads') +
       (d.may_do || []).map(x => r(escHtml(x), '')).join('') + '</div></section>' +

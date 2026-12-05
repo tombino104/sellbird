@@ -63,19 +63,13 @@ Su Umbrel usa una casella **SMTP**: l'accesso con Gmail o Microsoft 365 si aspet
 
 ## 5. Hermes Agent
 
-Leggi il token dell'agente (è **diverso** da quello della dashboard):
+1. In Sellbird apri **Set up → Your agent**. Nel riquadro **Connect Hermes Agent** premi **Copy commands**.
+2. In Umbrel apri Impostazioni → Impostazioni avanzate → Terminale, scegli **Hermes Agent**, incolla e premi Invio.
+3. Nella chat di Hermes scrivi `/reload mcp`, poi chiedigli: «Cosa c'è da fare in Sellbird?».
 
-```bash
-cat ~/umbrel/app-data/tombino104-sellbird/data/state/data/agent-token
-```
+Ricaricando la pagina **Your agent** deve comparire **Connected**. I due comandi contengono il token dell'agente: non incollarli in chat.
 
-Nel terminale di Hermes:
-
-```bash
-hermes mcp add sellbird --url http://tombino104-sellbird_sellbird_1:8765/mcp
-```
-
-Quando chiede l'autenticazione, usa il token come bearer. Oppure aggiungi il blocco mostrato in [FORK.md](../FORK.md#hermes-agent) al `config.yaml` di Hermes. Poi, nella chat di Hermes, `/reload mcp`.
+Se **Copy commands** non copia, premi **Show token** e copia a mano. Se il terminale risponde che `hermes` non esiste, controlla di aver scelto l'app Hermes Agent. Se Hermes non vede Sellbird dopo `/reload mcp`, riavvia l'app Hermes Agent.
 
 Hermes può leggere, preparare alcune bozze e proposte, spostare i contatti nella pipeline e mettere in pausa. **Non** può approvare, inviare, riprendere dopo una pausa, avviare una ricerca, cambiare impostazioni o cancellare.
 
@@ -116,4 +110,4 @@ Tutto in `~/umbrel/app-data/tombino104-sellbird/data/`:
 
 ## Non ancora provato
 
-Una chiamata vera a Ollama Cloud, il collegamento di Hermes su Umbrel, la qualità delle email col modello scelto e l'unione automatica di una nuova release dell'originale.
+Una chiamata vera a Ollama Cloud, il collegamento di Hermes su Umbrel (i comandi sono ricavati dal codice di Hermes, non eseguiti), la qualità delle email col modello scelto e l'unione automatica di una nuova release dell'originale.

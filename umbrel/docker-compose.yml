@@ -48,6 +48,8 @@ services:
       # Other containers (Hermes) can reach this app: a browser-pane sign-in
       # would give them your rights, so those links are off.
       SELLBIRD_NO_PANES: "1"
+      # Shown in "Your agent" as the commands that connect Hermes Agent.
+      SELLBIRD_MCP_URL: http://tombino104-sellbird_sellbird_1:8765/mcp
     env_file:
       # OLLAMA_API_KEY=...  (https://ollama.com/settings/keys)
       - path: ${APP_DATA_DIR}/data/sellbird.env
